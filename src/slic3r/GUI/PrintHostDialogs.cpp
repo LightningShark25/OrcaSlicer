@@ -2097,6 +2097,7 @@ void CrealityPrintHostSendDialog::add_printer_box(const CrealityPrinterInfo& inf
     auto  full_config      = preset_bundle->full_config();
     auto* filament_colors  = full_config.option<ConfigOptionStrings>("filament_colour");
     auto* filament_types   = full_config.option<ConfigOptionStrings>("filament_type");
+    auto* filament_names   = full_config.option<ConfigOptionStrings>("filament_settings_id");
     int   gcode_filament_count = filament_colors ? (int)filament_colors->values.size() : 0;
 
     // Loaded materials
@@ -2124,7 +2125,8 @@ void CrealityPrintHostSendDialog::add_printer_box(const CrealityPrinterInfo& inf
                                 mat.value("type", ""),
                                 color,
                                 box_id,
-                                slot_id
+                                slot_id,
+                                mat.value("name", std::string())
                             });
                         }
                     }
@@ -2182,16 +2184,32 @@ void CrealityPrintHostSendDialog::add_printer_box(const CrealityPrinterInfo& inf
                     label_str = wxString::Format("%s - %s", slot.tool_id.substr(1).c_str(), slot.type.c_str());
                 combo->Append(label_str, bmp ? *bmp : wxNullBitmap);
             }
-            // Find best default: CFS exact color+type, CFS type-only,
-            // Ext exact, Ext type-only, then the same four on the base type
+            // Find best default: first a slot whose spool carries this filament's
+            // preset name (a spool registered under the preset it prints with, e.g.
+            // "_PETG-CF"; the strongest signal, since two spools can share a type
+            // and a colour), then CFS exact color+type, CFS type-only, Ext exact,
+            // Ext type-only, then the same four on the base type
             // (CrealityPrintAgent::normalize_filament_type, as the filament sync
             // matches), else positional. The base-type passes only run when no slot
             // has the exact type, so a PETG-CF filament still prefers the PETG-CF
             // slot over a PETG one, while a preset typed "PA6-CF" finds the slot
             // the printer reports as "PACF" instead of taking a slot by position.
             const std::string gc_base = CrealityPrintAgent::normalize_filament_type(gc_type);
+            const std::string gc_name = (filament_names && i < (int)filament_names->values.size())
+                                        ? boost::algorithm::to_lower_copy(filament_names->values[i]) : std::string();
             int default_sel = (i < (int)m_printer_slots.size()) ? i : 0;
             bool matched = false;
+            if (!gc_name.empty()) {
+                for (int s = 0; s < (int)m_printer_slots.size(); s++) {
+                    const auto& slot = m_printer_slots[s];
+                    if (boost::algorithm::to_lower_copy(slot.name) == gc_name &&
+                        CrealityPrintAgent::normalize_filament_type(slot.type) == gc_base) {
+                        default_sel = s;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
             for (int pass = 0; pass < 8 && !matched; pass++) {
                 for (int s = 0; s < (int)m_printer_slots.size(); s++) {
                     bool is_ext = (m_printer_slots[s].box_id == 0);

@@ -238,6 +238,7 @@ private:
         std::string color;     // e.g. "#ffffff"
         int         box_id;
         int         material_id;
+        std::string name;      // spool's material name, e.g. "_PETG-CF" or "Hyper PLA"
     };
     std::vector<SlotInfo>   m_printer_slots;
     std::vector<BitmapComboBox*> m_slot_combos; // one per gcode filament
