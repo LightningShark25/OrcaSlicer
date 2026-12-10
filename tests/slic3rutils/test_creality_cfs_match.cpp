@@ -221,6 +221,24 @@ TEST_CASE("A CFS fallback never selects another material when its type is unavai
     CHECK(match(no_system_abs, "Unknown", "", "ABS").empty());
 }
 
+// A compound-type spool ("PETG-CF") is cut to its base type for the gate, and so is each preset's
+// type, so a PETG-CF preset named after the spool is a candidate and wins. Before both sides were
+// cut, the gate compared "PETG" with the preset's raw "PETG-CF" and the spool fell back to a stock PETG.
+TEST_CASE("A compound-type CFS spool matches its own compound-type preset", "[CFS][Creality]")
+{
+    const std::vector<FilamentSpec> with_cf{
+        {"Generic PETG @K2-all", "PETG-GENERIC", "PETG"},
+        {"Hyper PETG @K2-all",   "PETG-HYPER",   "PETG"},
+        {"_PETG-CF",             "PETG-CF-USER", "PETG-CF", /*is_library=*/false, /*is_system=*/false},
+        {"_PACF",                "PACF-USER",    "PA6-CF",  /*is_library=*/false, /*is_system=*/false},
+        {"Generic PA @K2-all",   "PA-GENERIC",   "PA"},
+    };
+    CHECK(match(with_cf, "ESUN", "_PETG-CF", "PETG-CF") == "PETG-CF-USER");
+    CHECK(match(with_cf, "ESUN", "_PACF", "PACF") == "PACF-USER");
+    // A plain PETG spool still gets a plain PETG preset, never the CF one.
+    CHECK(match(with_cf, "Creality", "", "PETG") == "PETG-GENERIC");
+}
+
 // Orca: Creality's bundle also ships third party filaments ("eSUN PLA+ @K2 Plus-all"). Those carry
 // Creality's VendorProfile but name their real brand, so the vendor bonus has to accept a name
 // match as well as a profile match - otherwise an eSUN spool stops matching its own preset.

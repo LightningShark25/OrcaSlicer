@@ -76,22 +76,31 @@ std::vector<std::string> name_words(const std::string& name)
 //   winner never depends on how std::sort leaves equal elements. User copies of generic
 //   presets inherit a generic filament_id from their parent, so preferring the user copy
 //   can collapse a brand-specific match back to "Generic PLA" via the inherited id.
-// Requires the preset's declared filament_type to equal the spool's base type
-// (PLA/PETG/ABS/...) so we never auto-pick a PETG preset for a PLA spool.
+//    +5  the preset's filament_type equals the spool's raw type exactly (PETG-CF and
+//        PETG-CF). Only added to presets that already scored, so it admits nothing on
+//        its own; it keeps a plain PETG spool on a PETG preset over a PETG-CF one.
+// Requires the preset's filament_type to share the spool's BASE type (PLA/PETG/ABS/...,
+// via normalize_filament_type) so we never auto-pick a PETG preset for a PLA spool.
+// Both sides are cut to the base type: cutting only the spool's excluded every
+// compound-type preset (PETG-CF, PA-CF, ...), so a PETG-CF spool could never reach a
+// PETG-CF preset, even one named after the spool, and fell back to a stock PETG.
+// filament_type is the spool's raw type as the CFS reports it ("PETG-CF").
 // Falls back to a visible system base of the same type when nothing scores.
 std::string CrealityPrintAgent::match_filament_preset(const PresetCollection& filaments,
                                                       const std::string&      vendor,
                                                       const std::string&      brand_name,
-                                                      const std::string&      base_type)
+                                                      const std::string&      filament_type)
 {
+    const std::string base_type    = normalize_filament_type(filament_type);
     const std::string vendor_lower = to_lower(vendor);
     const std::string brand_lower  = to_lower(brand_name);
     const std::string type_lower   = to_lower(base_type);
+    const std::string exact_lower  = to_lower(filament_type);
 
     // Everything the spool told us about itself, as words. A word in a preset's name
     // that is not in here is a qualifier the spool never claimed.
     std::set<std::string> spool_words{"generic"};
-    for (const std::string& src : {brand_lower, vendor_lower, type_lower})
+    for (const std::string& src : {brand_lower, vendor_lower, type_lower, exact_lower})
         for (auto& w : name_words(src))
             spool_words.insert(std::move(w));
 
@@ -115,7 +124,7 @@ std::string CrealityPrintAgent::match_filament_preset(const PresetCollection& fi
         std::string preset_type;
         if (const auto* ft = p.config.option<ConfigOptionStrings>("filament_type"))
             if (!ft->values.empty()) preset_type = ft->values.front();
-        if (to_lower(preset_type) != type_lower) continue;
+        if (to_lower(normalize_filament_type(preset_type)) != type_lower) continue;
 
         const std::string name_lower = to_lower(p.name);
         int score = 0;
@@ -133,6 +142,8 @@ std::string CrealityPrintAgent::match_filament_preset(const PresetCollection& fi
         for (const auto& w : name_words(p.name))
             if (spool_words.count(w) == 0)
                 score -= 5;
+        if (to_lower(preset_type) == exact_lower)
+            score += 5;
 
         matches.push_back({&p, score, !p.is_system && !p.is_default});
     }
@@ -373,7 +384,7 @@ bool CrealityPrintAgent::fetch_filament_info(std::string dev_id, FilamentSyncMod
 
             if (bundle) {
                 tray.tray_info_idx = match_filament_preset(
-                    bundle->filaments, s.vendor, s.brand_name, tray.tray_type);
+                    bundle->filaments, s.vendor, s.brand_name, s.filament_type);
             }
 
             trays.push_back(std::move(tray));

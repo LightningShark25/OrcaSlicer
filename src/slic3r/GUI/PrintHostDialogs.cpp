@@ -72,6 +72,7 @@
 #include <nlohmann/json.hpp>
 
 #include "Flashforge.hpp"
+#include "slic3r/Utils/CrealityPrintAgent.hpp"
 #include "GUI.hpp"
 #include "GUI_App.hpp"
 #include "MsgDialog.hpp"
@@ -2182,16 +2183,24 @@ void CrealityPrintHostSendDialog::add_printer_box(const CrealityPrinterInfo& inf
                 combo->Append(label_str, bmp ? *bmp : wxNullBitmap);
             }
             // Find best default: CFS exact color+type, CFS type-only,
-            // Ext exact, Ext type-only, else positional
+            // Ext exact, Ext type-only, then the same four on the base type
+            // (CrealityPrintAgent::normalize_filament_type, as the filament sync
+            // matches), else positional. The base-type passes only run when no slot
+            // has the exact type, so a PETG-CF filament still prefers the PETG-CF
+            // slot over a PETG one, while a preset typed "PA6-CF" finds the slot
+            // the printer reports as "PACF" instead of taking a slot by position.
+            const std::string gc_base = CrealityPrintAgent::normalize_filament_type(gc_type);
             int default_sel = (i < (int)m_printer_slots.size()) ? i : 0;
             bool matched = false;
-            for (int pass = 0; pass < 4 && !matched; pass++) {
+            for (int pass = 0; pass < 8 && !matched; pass++) {
                 for (int s = 0; s < (int)m_printer_slots.size(); s++) {
                     bool is_ext = (m_printer_slots[s].box_id == 0);
-                    bool type_match = (m_printer_slots[s].type == gc_type);
+                    bool type_match = pass < 4
+                        ? (m_printer_slots[s].type == gc_type)
+                        : (CrealityPrintAgent::normalize_filament_type(m_printer_slots[s].type) == gc_base);
                     bool color_match = (wxColour(m_printer_slots[s].color) == wxColour(gc_color));
                     bool hit = false;
-                    switch (pass) {
+                    switch (pass % 4) {
                     case 0: hit = !is_ext && type_match && color_match; break;
                     case 1: hit = !is_ext && type_match; break;
                     case 2: hit = is_ext && type_match && color_match; break;
